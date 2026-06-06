@@ -1,0 +1,55 @@
+# Matome (VS Code extension)
+
+Matome helps prose writers working in AsciiDoc.
+
+It does two things:
+
+1. Generates a **single-word AI summary per paragraph**.
+2. Lets you quickly **collapse/uncollapse** paragraphs.
+
+## Features
+
+- `Matome: Generate Paragraph Summaries`
+  - Scans the active `.adoc` file.
+  - Treats prose blocks as paragraphs.
+  - Calls an OpenAI-compatible API for each paragraph.
+  - Displays summaries inline and via CodeLens.
+- `Matome: Collapse Current Paragraph`
+- `Matome: Uncollapse Current Paragraph`
+- `Matome: Clear Summaries`
+
+## Configure AI
+
+Set these VS Code settings:
+
+- `matome.ai.baseUrl` (default: `https://api.openai.com/v1`)
+- `matome.ai.apiKey`
+- `matome.ai.model` (default: `gpt-4o-mini`)
+- `matome.ai.systemPrompt`
+
+Example `settings.json`:
+
+```json
+{
+  "matome.ai.baseUrl": "https://api.openai.com/v1",
+  "matome.ai.apiKey": "YOUR_KEY",
+  "matome.ai.model": "gpt-4o-mini"
+}
+```
+
+## Develop locally
+
+```bash
+mise exec -- npm install
+mise exec -- npm run compile
+```
+
+Then press `F5` in VS Code to start an Extension Development Host.
+
+## Package
+
+```bash
+mise exec -- npm run package
+```
+
+This creates a `.vsix` file you can install.

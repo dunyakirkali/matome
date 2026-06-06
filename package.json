@@ -1,0 +1,81 @@
+{
+  "name": "matome",
+  "displayName": "Matome",
+  "description": "AI one-word paragraph summaries for AsciiDoc with quick collapse/uncollapse.",
+  "version": "0.0.1",
+  "publisher": "dunyakirkali",
+  "license": "MIT",
+  "type": "commonjs",
+  "engines": {
+    "vscode": "^1.120.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onLanguage:asciidoc",
+    "onCommand:matome.generateSummaries",
+    "onCommand:matome.clearSummaries",
+    "onCommand:matome.collapseParagraph",
+    "onCommand:matome.uncollapseParagraph"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "matome.generateSummaries",
+        "title": "Matome: Generate Paragraph Summaries"
+      },
+      {
+        "command": "matome.clearSummaries",
+        "title": "Matome: Clear Summaries"
+      },
+      {
+        "command": "matome.collapseParagraph",
+        "title": "Matome: Collapse Current Paragraph"
+      },
+      {
+        "command": "matome.uncollapseParagraph",
+        "title": "Matome: Uncollapse Current Paragraph"
+      }
+    ],
+    "configuration": {
+      "title": "Matome",
+      "properties": {
+        "matome.ai.baseUrl": {
+          "type": "string",
+          "default": "https://api.openai.com/v1",
+          "description": "Base URL for an OpenAI-compatible API."
+        },
+        "matome.ai.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "API key for your OpenAI-compatible API."
+        },
+        "matome.ai.model": {
+          "type": "string",
+          "default": "gpt-4o-mini",
+          "description": "Model used to summarize paragraphs."
+        },
+        "matome.ai.systemPrompt": {
+          "type": "string",
+          "default": "You summarize prose paragraphs in one single word. Return only one lowercase word, no punctuation.",
+          "description": "System prompt for one-word summary generation."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "esbuild src/extension.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode --outfile=dist/extension.js",
+    "watch": "npm run compile -- --watch",
+    "package": "vsce package",
+    "lint": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.2",
+    "@types/vscode": "^1.120.0",
+    "@vscode/vsce": "^3.6.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^6.0.3"
+  }
+}
