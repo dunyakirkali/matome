@@ -17,7 +17,9 @@
     "onCommand:matome.generateSummaries",
     "onCommand:matome.clearSummaries",
     "onCommand:matome.collapseParagraph",
-    "onCommand:matome.uncollapseParagraph"
+    "onCommand:matome.uncollapseParagraph",
+    "onCommand:matome.revealParagraph",
+    "onView:matome.outline"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -37,8 +39,20 @@
       {
         "command": "matome.uncollapseParagraph",
         "title": "Matome: Uncollapse Current Paragraph"
+      },
+      {
+        "command": "matome.revealParagraph",
+        "title": "Matome: Reveal Paragraph"
       }
     ],
+    "views": {
+      "explorer": [
+        {
+          "id": "matome.outline",
+          "name": "Matome Outline"
+        }
+      ]
+    },
     "configuration": {
       "title": "Matome",
       "properties": {

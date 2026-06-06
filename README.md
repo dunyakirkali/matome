@@ -13,10 +13,14 @@ It does two things:
   - Scans the active `.adoc` file.
   - Treats prose blocks as paragraphs.
   - Calls an OpenAI-compatible API for each paragraph.
+  - Caches summaries per project (project hash key) to avoid repeat AI calls for unchanged paragraphs.
   - Displays summaries inline and via CodeLens.
 - `Matome: Collapse Current Paragraph`
 - `Matome: Uncollapse Current Paragraph`
 - `Matome: Clear Summaries`
+- **Matome Outline** side panel in Explorer
+  - Lists paragraph summaries as a navigable outline.
+  - Click an item to jump to that paragraph.
 
 ## Configure AI
 

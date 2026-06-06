@@ -1,3 +1,4 @@
+import * as crypto from "crypto";
 import * as vscode from "vscode";
 
 type Paragraph = {
@@ -10,7 +11,77 @@ type ParagraphSummary = {
   summary: string;
 };
 
+type AiConfig = {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  systemPrompt: string;
+};
+
+type SummaryCache = Record<string, string>;
+
 const summariesByDoc = new Map<string, ParagraphSummary[]>();
+const CACHE_STORAGE_PREFIX = "matome.summaryCache.v1";
+
+class MatomeOutlineItem extends vscode.TreeItem {
+  constructor(
+    public readonly documentUri: vscode.Uri,
+    public readonly range: vscode.Range,
+    summary: string,
+    paragraphText: string,
+    line: number,
+    index: number
+  ) {
+    super(`${index}. ${summary}`, vscode.TreeItemCollapsibleState.None);
+
+    this.description = `L${line}`;
+    this.tooltip = new vscode.MarkdownString(`**${summary}**\n\n${paragraphText}`);
+    this.command = {
+      command: "matome.revealParagraph",
+      title: "Reveal Paragraph",
+      arguments: [documentUri, range]
+    };
+  }
+}
+
+class MatomeOutlineProvider implements vscode.TreeDataProvider<MatomeOutlineItem> {
+  private readonly onDidChangeTreeDataEmitter = new vscode.EventEmitter<MatomeOutlineItem | undefined>();
+  readonly onDidChangeTreeData = this.onDidChangeTreeDataEmitter.event;
+
+  refresh(): void {
+    this.onDidChangeTreeDataEmitter.fire(undefined);
+  }
+
+  getTreeItem(element: MatomeOutlineItem): vscode.TreeItem {
+    return element;
+  }
+
+  getChildren(element?: MatomeOutlineItem): MatomeOutlineItem[] {
+    if (element) {
+      return [];
+    }
+
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.languageId !== "asciidoc") {
+      return [];
+    }
+
+    const uri = editor.document.uri;
+    const entries = summariesByDoc.get(uri.toString()) ?? [];
+
+    return entries.map(
+      (entry, index) =>
+        new MatomeOutlineItem(
+          uri,
+          entry.paragraph.range,
+          entry.summary,
+          entry.paragraph.text,
+          entry.paragraph.range.start.line + 1,
+          index + 1
+        )
+    );
+  }
+}
 
 export function activate(context: vscode.ExtensionContext): void {
   const decorationType = vscode.window.createTextEditorDecorationType({
@@ -70,7 +141,15 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   );
 
+  const outlineProvider = new MatomeOutlineProvider();
+  const outlineView = vscode.window.createTreeView("matome.outline", {
+    treeDataProvider: outlineProvider,
+    showCollapseAll: false
+  });
+
   const refreshDecorations = (editor: vscode.TextEditor | undefined): void => {
+    outlineProvider.refresh();
+
     if (!editor || editor.document.languageId !== "asciidoc") {
       return;
     }
@@ -92,12 +171,15 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     lensProvider,
     foldingProvider,
+    outlineView,
     decorationType,
     vscode.window.onDidChangeActiveTextEditor((editor) => refreshDecorations(editor)),
     vscode.workspace.onDidChangeTextDocument((event) => {
       const key = event.document.uri.toString();
       if (summariesByDoc.has(key)) {
         summariesByDoc.delete(key);
+        outlineProvider.refresh();
+
         const editor = vscode.window.visibleTextEditors.find(
           (value) => value.document.uri.toString() === key
         );
@@ -125,6 +207,19 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
 
+      let aiConfig: AiConfig;
+      try {
+        aiConfig = getAiConfig();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        void vscode.window.showErrorMessage(message);
+        return;
+      }
+
+      const summaryCache = await loadProjectSummaryCache(context, editor.document);
+      let cacheUpdated = false;
+      let cacheHits = 0;
+
       await vscode.window.withProgress(
         {
           location: vscode.ProgressLocation.Notification,
@@ -145,9 +240,19 @@ export function activate(context: vscode.ExtensionContext): void {
               increment: 100 / paragraphs.length
             });
 
+            const paragraphCacheKey = getParagraphCacheKey(paragraph.text, aiConfig);
+
+            if (summaryCache[paragraphCacheKey]) {
+              cacheHits += 1;
+              generated.push({ paragraph, summary: summaryCache[paragraphCacheKey] });
+              continue;
+            }
+
             try {
-              const summary = await summarizeParagraph(paragraph.text);
+              const summary = await summarizeParagraph(paragraph.text, aiConfig);
               generated.push({ paragraph, summary });
+              summaryCache[paragraphCacheKey] = summary;
+              cacheUpdated = true;
             } catch (error) {
               const message = error instanceof Error ? error.message : String(error);
               void vscode.window.showErrorMessage(`Matome failed on paragraph ${index + 1}: ${message}`);
@@ -155,11 +260,15 @@ export function activate(context: vscode.ExtensionContext): void {
             }
           }
 
+          if (cacheUpdated) {
+            await saveProjectSummaryCache(context, editor.document, summaryCache);
+          }
+
           summariesByDoc.set(editor.document.uri.toString(), generated);
           refreshDecorations(editor);
 
           void vscode.window.showInformationMessage(
-            `Matome generated ${generated.length} paragraph summaries.`
+            `Matome generated ${generated.length} paragraph summaries (${cacheHits} from cache).`
           );
         }
       );
@@ -173,9 +282,33 @@ export function activate(context: vscode.ExtensionContext): void {
 
       summariesByDoc.delete(editor.document.uri.toString());
       editor.setDecorations(decorationType, []);
+      outlineProvider.refresh();
       void vscode.commands.executeCommand("editor.action.codeLens.refresh");
       void vscode.window.showInformationMessage("Matome summaries cleared.");
     }),
+
+    vscode.commands.registerCommand(
+      "matome.revealParagraph",
+      async (documentUriArg?: vscode.Uri, rangeArg?: vscode.Range) => {
+        const editor = vscode.window.activeTextEditor;
+        const targetUri = documentUriArg ?? editor?.document.uri;
+
+        if (!targetUri) {
+          return;
+        }
+
+        const document = await vscode.workspace.openTextDocument(targetUri);
+        const openedEditor = await vscode.window.showTextDocument(document, { preview: false });
+
+        const range = rangeArg ?? getParagraphAtCursor(openedEditor);
+        if (!range) {
+          return;
+        }
+
+        openedEditor.selection = new vscode.Selection(range.start, range.start);
+        openedEditor.revealRange(range, vscode.TextEditorRevealType.InCenter);
+      }
+    ),
 
     vscode.commands.registerCommand("matome.collapseParagraph", async (rangeArg?: vscode.Range) => {
       const editor = vscode.window.activeTextEditor;
@@ -299,31 +432,18 @@ function getParagraphAtCursor(editor: vscode.TextEditor): vscode.Range | undefin
   })?.range;
 }
 
-async function summarizeParagraph(paragraph: string): Promise<string> {
-  const config = vscode.workspace.getConfiguration("matome.ai");
-  const baseUrl = String(config.get("baseUrl") ?? "").replace(/\/$/, "");
-  const apiKey = String(config.get("apiKey") ?? "").trim();
-  const model = String(config.get("model") ?? "gpt-4o-mini");
-  const systemPrompt = String(
-    config.get("systemPrompt") ??
-      "You summarize prose paragraphs in one single word. Return only one lowercase word, no punctuation."
-  );
-
-  if (!baseUrl || !apiKey || !model) {
-    throw new Error("Missing matome.ai.baseUrl, matome.ai.apiKey, or matome.ai.model settings.");
-  }
-
-  const response = await fetch(`${baseUrl}/chat/completions`, {
+async function summarizeParagraph(paragraph: string, aiConfig: AiConfig): Promise<string> {
+  const response = await fetch(`${aiConfig.baseUrl}/chat/completions`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`
+      Authorization: `Bearer ${aiConfig.apiKey}`
     },
     body: JSON.stringify({
-      model,
+      model: aiConfig.model,
       temperature: 0,
       messages: [
-        { role: "system", content: systemPrompt },
+        { role: "system", content: aiConfig.systemPrompt },
         { role: "user", content: paragraph }
       ]
     })
@@ -344,6 +464,61 @@ async function summarizeParagraph(paragraph: string): Promise<string> {
   }
 
   return sanitizeOneWord(raw);
+}
+
+function getAiConfig(): AiConfig {
+  const config = vscode.workspace.getConfiguration("matome.ai");
+  const baseUrl = String(config.get("baseUrl") ?? "").replace(/\/$/, "");
+  const apiKey = String(config.get("apiKey") ?? "").trim();
+  const model = String(config.get("model") ?? "gpt-4o-mini");
+  const systemPrompt = String(
+    config.get("systemPrompt") ??
+      "You summarize prose paragraphs in one single word. Return only one lowercase word, no punctuation."
+  );
+
+  if (!baseUrl || !apiKey || !model) {
+    throw new Error("Missing matome.ai.baseUrl, matome.ai.apiKey, or matome.ai.model settings.");
+  }
+
+  return {
+    baseUrl,
+    apiKey,
+    model,
+    systemPrompt
+  };
+}
+
+async function loadProjectSummaryCache(
+  context: vscode.ExtensionContext,
+  document: vscode.TextDocument
+): Promise<SummaryCache> {
+  const key = getProjectSummaryCacheStorageKey(document);
+  return context.globalState.get<SummaryCache>(key) ?? {};
+}
+
+async function saveProjectSummaryCache(
+  context: vscode.ExtensionContext,
+  document: vscode.TextDocument,
+  cache: SummaryCache
+): Promise<void> {
+  const key = getProjectSummaryCacheStorageKey(document);
+  await context.globalState.update(key, cache);
+}
+
+function getProjectSummaryCacheStorageKey(document: vscode.TextDocument): string {
+  const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
+  const projectIdentity = workspaceFolder?.uri.toString() ?? document.uri.toString();
+  const projectHash = sha256(projectIdentity).slice(0, 16);
+
+  return `${CACHE_STORAGE_PREFIX}.${projectHash}`;
+}
+
+function getParagraphCacheKey(paragraph: string, aiConfig: AiConfig): string {
+  return sha256(`${aiConfig.baseUrl}|${aiConfig.model}|${aiConfig.systemPrompt}|${paragraph}`);
+}
+
+function sha256(input: string): string {
+  return crypto.createHash("sha256").update(input).digest("hex");
 }
 
 function sanitizeOneWord(text: string): string {
