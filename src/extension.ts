@@ -16,6 +16,7 @@ type AiConfig = {
   apiKey: string;
   model: string;
   systemPrompt: string;
+  maxOutputTokens: number;
 };
 
 type SummaryCache = Record<string, string>;
@@ -225,13 +226,15 @@ export function activate(context: vscode.ExtensionContext): void {
       let placeholderCount = 0;
 
       const systemPrompt = getSystemPrompt();
+      const maxOutputTokens = getMaxOutputTokens();
       const copilotEnabled = getPreferCopilot();
       const copilotModel = !aiConfig && copilotEnabled ? await getCopilotModelOrUndefined() : undefined;
+      const copilotProviderIdentity = `copilot:${copilotModel?.id ?? "default"}`;
 
       await vscode.window.withProgress(
         {
           location: vscode.ProgressLocation.Notification,
-          title: "Matome: generating one-word summaries",
+          title: "Matome: generating one-sentence summaries",
           cancellable: true
         },
         async (progress, token) => {
@@ -251,7 +254,7 @@ export function activate(context: vscode.ExtensionContext): void {
             if (!aiConfig) {
               const copilotCacheKey = getParagraphCacheKey(
                 paragraph.text,
-                "copilot-default",
+                copilotProviderIdentity,
                 systemPrompt
               );
 
@@ -267,6 +270,7 @@ export function activate(context: vscode.ExtensionContext): void {
                     paragraph.text,
                     systemPrompt,
                     copilotModel,
+                    maxOutputTokens,
                     token
                   );
 
@@ -495,6 +499,7 @@ async function summarizeParagraph(paragraph: string, aiConfig: AiConfig): Promis
     body: JSON.stringify({
       model: aiConfig.model,
       temperature: 0,
+      max_tokens: aiConfig.maxOutputTokens,
       messages: [
         { role: "system", content: aiConfig.systemPrompt },
         { role: "user", content: paragraph }
@@ -516,7 +521,7 @@ async function summarizeParagraph(paragraph: string, aiConfig: AiConfig): Promis
     throw new Error("AI response did not contain summary text.");
   }
 
-  return sanitizeOneWord(raw);
+  return sanitizeOneSentence(raw);
 }
 
 function getAiConfigOrUndefined(): AiConfig | undefined {
@@ -525,6 +530,7 @@ function getAiConfigOrUndefined(): AiConfig | undefined {
   const apiKey = String(config.get("apiKey") ?? "").trim();
   const model = String(config.get("model") ?? "gpt-4o-mini");
   const systemPrompt = getSystemPrompt();
+  const maxOutputTokens = getMaxOutputTokens();
 
   if (!apiKey) {
     return undefined;
@@ -538,7 +544,8 @@ function getAiConfigOrUndefined(): AiConfig | undefined {
     baseUrl,
     apiKey,
     model,
-    systemPrompt
+    systemPrompt,
+    maxOutputTokens
   };
 }
 
@@ -546,7 +553,7 @@ function getSystemPrompt(): string {
   const config = vscode.workspace.getConfiguration("matome.ai");
   return String(
     config.get("systemPrompt") ??
-      "You summarize prose paragraphs in one single word. Return only one lowercase word, no punctuation."
+      "You summarize prose paragraphs in one concise sentence. Return only one sentence."
   );
 }
 
@@ -561,9 +568,26 @@ async function getCopilotModelOrUndefined(): Promise<any | undefined> {
     return undefined;
   }
 
+  const preferredModel = getCopilotModelPreference();
+  if (preferredModel) {
+    const preferredById = await lmApi.selectChatModels({ vendor: "copilot", id: preferredModel });
+    if (Array.isArray(preferredById) && preferredById.length > 0) {
+      return preferredById[0];
+    }
+
+    const preferredByFamily = await lmApi.selectChatModels({ vendor: "copilot", family: preferredModel });
+    if (Array.isArray(preferredByFamily) && preferredByFamily.length > 0) {
+      return preferredByFamily[0];
+    }
+  }
+
   const copilotModels = await lmApi.selectChatModels({ vendor: "copilot" });
   if (Array.isArray(copilotModels) && copilotModels.length > 0) {
-    return copilotModels[0];
+    const fastModel =
+      copilotModels.find((model: any) => /mini|haiku|flash|fast|3\.5/i.test(`${model?.id} ${model?.family} ${model?.name}`)) ??
+      copilotModels[0];
+
+    return fastModel;
   }
 
   const anyModels = await lmApi.selectChatModels();
@@ -578,14 +602,23 @@ async function summarizeParagraphWithCopilot(
   paragraph: string,
   systemPrompt: string,
   model: any,
+  maxOutputTokens: number,
   token: vscode.CancellationToken
 ): Promise<string> {
   const lmChatMessage = (vscode as any).LanguageModelChatMessage;
-  const prompt = `${systemPrompt}\n\nParagraph:\n${paragraph}\n\nReturn only one lowercase word.`;
+  const prompt = `${systemPrompt}\n\nParagraph:\n${paragraph}\n\nReturn only one concise sentence.`;
 
   const messages = lmChatMessage?.User ? [lmChatMessage.User(prompt)] : [{ role: "user", content: prompt }];
 
-  const response = await model.sendRequest(messages, {}, token);
+  const response = await model.sendRequest(
+    messages,
+    {
+      modelOptions: {
+        max_tokens: maxOutputTokens
+      }
+    },
+    token
+  );
 
   let raw = "";
   for await (const chunk of response.text) {
@@ -596,13 +629,29 @@ async function summarizeParagraphWithCopilot(
     throw new Error("Copilot response did not contain summary text.");
   }
 
-  return sanitizeOneWord(raw);
+  return sanitizeOneSentence(raw);
+}
+
+function getCopilotModelPreference(): string {
+  const config = vscode.workspace.getConfiguration("matome.ai");
+  return String(config.get("copilotModel") ?? "").trim();
+}
+
+function getMaxOutputTokens(): number {
+  const config = vscode.workspace.getConfiguration("matome.ai");
+  const value = Number(config.get("maxOutputTokens") ?? 4);
+
+  if (!Number.isFinite(value)) {
+    return 4;
+  }
+
+  return Math.max(1, Math.floor(value));
 }
 
 function getPlaceholderSummary(): string {
   const config = vscode.workspace.getConfiguration("matome.ai");
-  const value = String(config.get("placeholderSummary") ?? "placeholder").trim();
-  return sanitizeOneWord(value);
+  const value = String(config.get("placeholderSummary") ?? "summary unavailable").trim();
+  return sanitizeOneSentence(value);
 }
 
 async function loadProjectSummaryCache(
@@ -642,13 +691,20 @@ function sha256(input: string): string {
   return crypto.createHash("sha256").update(input).digest("hex");
 }
 
-function sanitizeOneWord(text: string): string {
-  const firstToken = text
-    .toLowerCase()
-    .replace(/[\n\r]/g, " ")
-    .replace(/[^\p{L}\p{N}\-\s]/gu, " ")
-    .trim()
-    .split(/\s+/)[0];
+function sanitizeOneSentence(text: string): string {
+  const normalized = text.replace(/[\n\r]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!normalized) {
+    return "Summary unavailable.";
+  }
 
-  return firstToken || "summary";
+  const sentenceMatch = normalized.match(/(.+?[.!?])(?:\s|$)/);
+  const firstSentence = (sentenceMatch?.[1] ?? normalized)
+    .trim()
+    .replace(/^['"“”‘’]+|['"“”‘’]+$/g, "");
+
+  if (!firstSentence) {
+    return "Summary unavailable.";
+  }
+
+  return /[.!?]$/.test(firstSentence) ? firstSentence : `${firstSentence}.`;
 }

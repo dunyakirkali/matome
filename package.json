@@ -1,8 +1,8 @@
 {
   "name": "matome",
   "displayName": "Matome",
-  "description": "AI one-word paragraph summaries for AsciiDoc with quick collapse/uncollapse.",
-  "version": "0.0.1",
+  "description": "AI one-sentence paragraph summaries for AsciiDoc with quick collapse/uncollapse.",
+  "version": "0.0.3",
   "publisher": "dunyakirkali",
   "license": "MIT",
   "type": "commonjs",
@@ -71,6 +71,16 @@
           "default": "gpt-4o-mini",
           "description": "Model used to summarize paragraphs."
         },
+        "matome.ai.maxOutputTokens": {
+          "type": "number",
+          "default": 4,
+          "description": "Maximum output tokens for AI summaries. Lower values are typically faster."
+        },
+        "matome.ai.copilotModel": {
+          "type": "string",
+          "default": "",
+          "description": "Optional Copilot model id/family to prefer (for example: gpt-4.1-mini)."
+        },
         "matome.ai.preferCopilot": {
           "type": "boolean",
           "default": true,
@@ -78,13 +88,13 @@
         },
         "matome.ai.systemPrompt": {
           "type": "string",
-          "default": "You summarize prose paragraphs in one single word. Return only one lowercase word, no punctuation.",
-          "description": "System prompt for one-word summary generation."
+          "default": "You summarize prose paragraphs in one concise sentence. Return only one sentence.",
+          "description": "System prompt for one-sentence summary generation."
         },
         "matome.ai.placeholderSummary": {
           "type": "string",
-          "default": "placeholder",
-          "description": "One-word placeholder used when matome.ai.apiKey is not set."
+          "default": "summary unavailable",
+          "description": "One-sentence placeholder used when matome.ai.apiKey is not set."
         }
       }
     }

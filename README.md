@@ -4,7 +4,7 @@ Matome helps prose writers working in AsciiDoc.
 
 It does two things:
 
-1. Generates a **single-word AI summary per paragraph**.
+1. Generates a **single-sentence AI summary per paragraph**.
 2. Lets you quickly **collapse/uncollapse** paragraphs.
 
 ## Features
@@ -29,9 +29,11 @@ Set these VS Code settings:
 - `matome.ai.baseUrl` (default: `https://api.openai.com/v1`)
 - `matome.ai.apiKey`
 - `matome.ai.model` (default: `gpt-4o-mini`)
+- `matome.ai.maxOutputTokens` (default: `4`)
+- `matome.ai.copilotModel` (optional, e.g. `gpt-4.1-mini`)
 - `matome.ai.systemPrompt`
 - `matome.ai.preferCopilot` (default: `true`)
-- `matome.ai.placeholderSummary` (default: `placeholder`)
+- `matome.ai.placeholderSummary` (default: `summary unavailable`)
 
 Example `settings.json`:
 
@@ -40,11 +42,13 @@ Example `settings.json`:
   "matome.ai.baseUrl": "https://api.openai.com/v1",
   "matome.ai.apiKey": "YOUR_KEY",
   "matome.ai.model": "gpt-4o-mini",
+  "matome.ai.maxOutputTokens": 4,
+  "matome.ai.copilotModel": "gpt-4.1-mini",
   "matome.ai.placeholderSummary": "draft"
 }
 ```
 
-If `matome.ai.apiKey` is empty, Matome will first try your signed-in VS Code Copilot chat model (`matome.ai.preferCopilot = true`). If no Copilot model is available, it uses `matome.ai.placeholderSummary` for each paragraph.
+If `matome.ai.apiKey` is empty, Matome will first try your signed-in VS Code Copilot chat model (`matome.ai.preferCopilot = true`). You can force a faster Copilot model via `matome.ai.copilotModel` and keep `matome.ai.maxOutputTokens` low for quicker responses. If no Copilot model is available, it uses `matome.ai.placeholderSummary` for each paragraph.
 
 ## Develop locally
 
