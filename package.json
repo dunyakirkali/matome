@@ -75,6 +75,11 @@
           "type": "string",
           "default": "You summarize prose paragraphs in one single word. Return only one lowercase word, no punctuation.",
           "description": "System prompt for one-word summary generation."
+        },
+        "matome.ai.placeholderSummary": {
+          "type": "string",
+          "default": "placeholder",
+          "description": "One-word placeholder used when matome.ai.apiKey is not set."
         }
       }
     }

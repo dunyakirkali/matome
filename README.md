@@ -30,6 +30,7 @@ Set these VS Code settings:
 - `matome.ai.apiKey`
 - `matome.ai.model` (default: `gpt-4o-mini`)
 - `matome.ai.systemPrompt`
+- `matome.ai.placeholderSummary` (default: `placeholder`)
 
 Example `settings.json`:
 
@@ -37,9 +38,12 @@ Example `settings.json`:
 {
   "matome.ai.baseUrl": "https://api.openai.com/v1",
   "matome.ai.apiKey": "YOUR_KEY",
-  "matome.ai.model": "gpt-4o-mini"
+  "matome.ai.model": "gpt-4o-mini",
+  "matome.ai.placeholderSummary": "draft"
 }
 ```
+
+If `matome.ai.apiKey` is empty, Matome will skip AI calls and use `matome.ai.placeholderSummary` for each paragraph.
 
 ## Develop locally
 

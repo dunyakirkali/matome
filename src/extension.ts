@@ -207,18 +207,21 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
 
-      let aiConfig: AiConfig;
+      const placeholderSummary = getPlaceholderSummary();
+
+      let aiConfig: AiConfig | undefined;
       try {
-        aiConfig = getAiConfig();
+        aiConfig = getAiConfigOrUndefined();
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         void vscode.window.showErrorMessage(message);
         return;
       }
 
-      const summaryCache = await loadProjectSummaryCache(context, editor.document);
+      const summaryCache = aiConfig ? await loadProjectSummaryCache(context, editor.document) : {};
       let cacheUpdated = false;
       let cacheHits = 0;
+      let placeholderCount = 0;
 
       await vscode.window.withProgress(
         {
@@ -240,6 +243,12 @@ export function activate(context: vscode.ExtensionContext): void {
               increment: 100 / paragraphs.length
             });
 
+            if (!aiConfig) {
+              placeholderCount += 1;
+              generated.push({ paragraph, summary: placeholderSummary });
+              continue;
+            }
+
             const paragraphCacheKey = getParagraphCacheKey(paragraph.text, aiConfig);
 
             if (summaryCache[paragraphCacheKey]) {
@@ -260,15 +269,19 @@ export function activate(context: vscode.ExtensionContext): void {
             }
           }
 
-          if (cacheUpdated) {
+          if (aiConfig && cacheUpdated) {
             await saveProjectSummaryCache(context, editor.document, summaryCache);
           }
 
           summariesByDoc.set(editor.document.uri.toString(), generated);
           refreshDecorations(editor);
 
+          const sourceInfo = aiConfig
+            ? `${cacheHits} from cache`
+            : `${placeholderCount} placeholders (no matome.ai.apiKey set)`;
+
           void vscode.window.showInformationMessage(
-            `Matome generated ${generated.length} paragraph summaries (${cacheHits} from cache).`
+            `Matome generated ${generated.length} paragraph summaries (${sourceInfo}).`
           );
         }
       );
@@ -466,7 +479,7 @@ async function summarizeParagraph(paragraph: string, aiConfig: AiConfig): Promis
   return sanitizeOneWord(raw);
 }
 
-function getAiConfig(): AiConfig {
+function getAiConfigOrUndefined(): AiConfig | undefined {
   const config = vscode.workspace.getConfiguration("matome.ai");
   const baseUrl = String(config.get("baseUrl") ?? "").replace(/\/$/, "");
   const apiKey = String(config.get("apiKey") ?? "").trim();
@@ -476,8 +489,12 @@ function getAiConfig(): AiConfig {
       "You summarize prose paragraphs in one single word. Return only one lowercase word, no punctuation."
   );
 
-  if (!baseUrl || !apiKey || !model) {
-    throw new Error("Missing matome.ai.baseUrl, matome.ai.apiKey, or matome.ai.model settings.");
+  if (!apiKey) {
+    return undefined;
+  }
+
+  if (!baseUrl || !model) {
+    throw new Error("Missing matome.ai.baseUrl or matome.ai.model settings.");
   }
 
   return {
@@ -486,6 +503,12 @@ function getAiConfig(): AiConfig {
     model,
     systemPrompt
   };
+}
+
+function getPlaceholderSummary(): string {
+  const config = vscode.workspace.getConfiguration("matome.ai");
+  const value = String(config.get("placeholderSummary") ?? "placeholder").trim();
+  return sanitizeOneWord(value);
 }
 
 async function loadProjectSummaryCache(
