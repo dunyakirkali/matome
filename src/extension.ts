@@ -218,10 +218,15 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
 
-      const summaryCache = aiConfig ? await loadProjectSummaryCache(context, editor.document) : {};
+      const summaryCache = await loadProjectSummaryCache(context, editor.document);
       let cacheUpdated = false;
       let cacheHits = 0;
+      let copilotCount = 0;
       let placeholderCount = 0;
+
+      const systemPrompt = getSystemPrompt();
+      const copilotEnabled = getPreferCopilot();
+      const copilotModel = !aiConfig && copilotEnabled ? await getCopilotModelOrUndefined() : undefined;
 
       await vscode.window.withProgress(
         {
@@ -244,12 +249,47 @@ export function activate(context: vscode.ExtensionContext): void {
             });
 
             if (!aiConfig) {
+              const copilotCacheKey = getParagraphCacheKey(
+                paragraph.text,
+                "copilot-default",
+                systemPrompt
+              );
+
+              if (summaryCache[copilotCacheKey]) {
+                cacheHits += 1;
+                generated.push({ paragraph, summary: summaryCache[copilotCacheKey] });
+                continue;
+              }
+
+              if (copilotModel) {
+                try {
+                  const summary = await summarizeParagraphWithCopilot(
+                    paragraph.text,
+                    systemPrompt,
+                    copilotModel,
+                    token
+                  );
+
+                  copilotCount += 1;
+                  generated.push({ paragraph, summary });
+                  summaryCache[copilotCacheKey] = summary;
+                  cacheUpdated = true;
+                  continue;
+                } catch {
+                  // fall through to placeholder when Copilot request fails
+                }
+              }
+
               placeholderCount += 1;
               generated.push({ paragraph, summary: placeholderSummary });
               continue;
             }
 
-            const paragraphCacheKey = getParagraphCacheKey(paragraph.text, aiConfig);
+            const paragraphCacheKey = getParagraphCacheKey(
+              paragraph.text,
+              `openai:${aiConfig.baseUrl}:${aiConfig.model}`,
+              aiConfig.systemPrompt
+            );
 
             if (summaryCache[paragraphCacheKey]) {
               cacheHits += 1;
@@ -269,7 +309,7 @@ export function activate(context: vscode.ExtensionContext): void {
             }
           }
 
-          if (aiConfig && cacheUpdated) {
+          if (cacheUpdated) {
             await saveProjectSummaryCache(context, editor.document, summaryCache);
           }
 
@@ -278,7 +318,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
           const sourceInfo = aiConfig
             ? `${cacheHits} from cache`
-            : `${placeholderCount} placeholders (no matome.ai.apiKey set)`;
+            : `${copilotCount} Copilot, ${cacheHits} from cache, ${placeholderCount} placeholders`;
 
           void vscode.window.showInformationMessage(
             `Matome generated ${generated.length} paragraph summaries (${sourceInfo}).`
@@ -484,10 +524,7 @@ function getAiConfigOrUndefined(): AiConfig | undefined {
   const baseUrl = String(config.get("baseUrl") ?? "").replace(/\/$/, "");
   const apiKey = String(config.get("apiKey") ?? "").trim();
   const model = String(config.get("model") ?? "gpt-4o-mini");
-  const systemPrompt = String(
-    config.get("systemPrompt") ??
-      "You summarize prose paragraphs in one single word. Return only one lowercase word, no punctuation."
-  );
+  const systemPrompt = getSystemPrompt();
 
   if (!apiKey) {
     return undefined;
@@ -503,6 +540,63 @@ function getAiConfigOrUndefined(): AiConfig | undefined {
     model,
     systemPrompt
   };
+}
+
+function getSystemPrompt(): string {
+  const config = vscode.workspace.getConfiguration("matome.ai");
+  return String(
+    config.get("systemPrompt") ??
+      "You summarize prose paragraphs in one single word. Return only one lowercase word, no punctuation."
+  );
+}
+
+function getPreferCopilot(): boolean {
+  const config = vscode.workspace.getConfiguration("matome.ai");
+  return Boolean(config.get("preferCopilot") ?? true);
+}
+
+async function getCopilotModelOrUndefined(): Promise<any | undefined> {
+  const lmApi = (vscode as any).lm;
+  if (!lmApi?.selectChatModels) {
+    return undefined;
+  }
+
+  const copilotModels = await lmApi.selectChatModels({ vendor: "copilot" });
+  if (Array.isArray(copilotModels) && copilotModels.length > 0) {
+    return copilotModels[0];
+  }
+
+  const anyModels = await lmApi.selectChatModels();
+  if (Array.isArray(anyModels) && anyModels.length > 0) {
+    return anyModels[0];
+  }
+
+  return undefined;
+}
+
+async function summarizeParagraphWithCopilot(
+  paragraph: string,
+  systemPrompt: string,
+  model: any,
+  token: vscode.CancellationToken
+): Promise<string> {
+  const lmChatMessage = (vscode as any).LanguageModelChatMessage;
+  const prompt = `${systemPrompt}\n\nParagraph:\n${paragraph}\n\nReturn only one lowercase word.`;
+
+  const messages = lmChatMessage?.User ? [lmChatMessage.User(prompt)] : [{ role: "user", content: prompt }];
+
+  const response = await model.sendRequest(messages, {}, token);
+
+  let raw = "";
+  for await (const chunk of response.text) {
+    raw += typeof chunk === "string" ? chunk : String(chunk?.value ?? "");
+  }
+
+  if (!raw.trim()) {
+    throw new Error("Copilot response did not contain summary text.");
+  }
+
+  return sanitizeOneWord(raw);
 }
 
 function getPlaceholderSummary(): string {
@@ -536,8 +630,12 @@ function getProjectSummaryCacheStorageKey(document: vscode.TextDocument): string
   return `${CACHE_STORAGE_PREFIX}.${projectHash}`;
 }
 
-function getParagraphCacheKey(paragraph: string, aiConfig: AiConfig): string {
-  return sha256(`${aiConfig.baseUrl}|${aiConfig.model}|${aiConfig.systemPrompt}|${paragraph}`);
+function getParagraphCacheKey(
+  paragraph: string,
+  providerIdentity: string,
+  systemPrompt: string
+): string {
+  return sha256(`${providerIdentity}|${systemPrompt}|${paragraph}`);
 }
 
 function sha256(input: string): string {

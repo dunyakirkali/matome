@@ -71,6 +71,11 @@
           "default": "gpt-4o-mini",
           "description": "Model used to summarize paragraphs."
         },
+        "matome.ai.preferCopilot": {
+          "type": "boolean",
+          "default": true,
+          "description": "When API key is empty, try the signed-in VS Code Copilot chat model before using placeholder summaries."
+        },
         "matome.ai.systemPrompt": {
           "type": "string",
           "default": "You summarize prose paragraphs in one single word. Return only one lowercase word, no punctuation.",

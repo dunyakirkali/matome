@@ -30,6 +30,7 @@ Set these VS Code settings:
 - `matome.ai.apiKey`
 - `matome.ai.model` (default: `gpt-4o-mini`)
 - `matome.ai.systemPrompt`
+- `matome.ai.preferCopilot` (default: `true`)
 - `matome.ai.placeholderSummary` (default: `placeholder`)
 
 Example `settings.json`:
@@ -43,7 +44,7 @@ Example `settings.json`:
 }
 ```
 
-If `matome.ai.apiKey` is empty, Matome will skip AI calls and use `matome.ai.placeholderSummary` for each paragraph.
+If `matome.ai.apiKey` is empty, Matome will first try your signed-in VS Code Copilot chat model (`matome.ai.preferCopilot = true`). If no Copilot model is available, it uses `matome.ai.placeholderSummary` for each paragraph.
 
 ## Develop locally
 
