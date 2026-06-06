@@ -224,6 +224,7 @@ export function activate(context: vscode.ExtensionContext): void {
       let cacheHits = 0;
       let copilotCount = 0;
       let placeholderCount = 0;
+      let firstCopilotError: string | undefined;
 
       const systemPrompt = getSystemPrompt();
       const maxOutputTokens = getMaxOutputTokens();
@@ -279,7 +280,10 @@ export function activate(context: vscode.ExtensionContext): void {
                   summaryCache[copilotCacheKey] = summary;
                   cacheUpdated = true;
                   continue;
-                } catch {
+                } catch (error) {
+                  if (!firstCopilotError) {
+                    firstCopilotError = error instanceof Error ? error.message : String(error);
+                  }
                   // fall through to placeholder when Copilot request fails
                 }
               }
@@ -327,6 +331,12 @@ export function activate(context: vscode.ExtensionContext): void {
           void vscode.window.showInformationMessage(
             `Matome generated ${generated.length} paragraph summaries (${sourceInfo}).`
           );
+
+          if (!aiConfig && placeholderCount > 0 && firstCopilotError) {
+            void vscode.window.showWarningMessage(
+              `Matome used placeholders because Copilot requests failed: ${firstCopilotError}`
+            );
+          }
         }
       );
     }),
@@ -613,9 +623,7 @@ async function summarizeParagraphWithCopilot(
   const response = await model.sendRequest(
     messages,
     {
-      modelOptions: {
-        max_tokens: maxOutputTokens
-      }
+      justification: "Generate a one-sentence summary for the current paragraph."
     },
     token
   );

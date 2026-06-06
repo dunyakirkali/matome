@@ -2,7 +2,7 @@
   "name": "matome",
   "displayName": "Matome",
   "description": "AI one-sentence paragraph summaries for AsciiDoc with quick collapse/uncollapse.",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "publisher": "dunyakirkali",
   "license": "MIT",
   "type": "commonjs",

@@ -1,68 +1,114 @@
-# Matome (VS Code extension)
+# Matome
 
-Matome helps prose writers working in AsciiDoc.
+AI-powered paragraph summaries for AsciiDoc in VS Code.
 
-It does two things:
+Matome helps you scan long prose quickly by generating a **single-sentence summary per paragraph**, then letting you collapse and navigate sections with minimal friction.
 
-1. Generates a **single-sentence AI summary per paragraph**.
-2. Lets you quickly **collapse/uncollapse** paragraphs.
+---
 
-## Features
+## ✨ What it does
+
+- Generates **one-sentence summaries** for prose paragraphs in `.adoc` files
+- Shows summaries:
+  - inline (editor decorations)
+  - in CodeLens (`Matome: ...`)
+  - in the **Matome Outline** side panel
+- Lets you quickly:
+  - collapse current paragraph
+  - uncollapse current paragraph
+  - reveal paragraph from outline
+  - clear all generated summaries
+- Caches summaries per project for unchanged paragraphs to reduce repeated model calls
+
+---
+
+## 📦 Commands
 
 - `Matome: Generate Paragraph Summaries`
-  - Scans the active `.adoc` file.
-  - Treats prose blocks as paragraphs.
-  - Calls an OpenAI-compatible API for each paragraph.
-  - Caches summaries per project (project hash key) to avoid repeat AI calls for unchanged paragraphs.
-  - Displays summaries inline and via CodeLens.
+- `Matome: Clear Summaries`
 - `Matome: Collapse Current Paragraph`
 - `Matome: Uncollapse Current Paragraph`
-- `Matome: Clear Summaries`
-- **Matome Outline** side panel in Explorer
-  - Lists paragraph summaries as a navigable outline.
-  - Click an item to jump to that paragraph.
+- `Matome: Reveal Paragraph`
 
-## Configure AI
+---
 
-Set these VS Code settings:
+## ⚙️ AI provider behavior
 
-- `matome.ai.baseUrl` (default: `https://api.openai.com/v1`)
-- `matome.ai.apiKey`
-- `matome.ai.model` (default: `gpt-4o-mini`)
-- `matome.ai.maxOutputTokens` (default: `4`)
-- `matome.ai.copilotModel` (optional, e.g. `gpt-4.1-mini`)
-- `matome.ai.systemPrompt`
-- `matome.ai.preferCopilot` (default: `true`)
-- `matome.ai.placeholderSummary` (default: `summary unavailable`)
+Matome chooses a provider in this order:
 
-Example `settings.json`:
+1. **OpenAI-compatible API** (if `matome.ai.apiKey` is set)
+2. **VS Code Copilot model** (if API key is empty and `matome.ai.preferCopilot = true`)
+3. **Placeholder summary** (if neither is available)
+
+So if you’re signed into Copilot, you can use Matome **without adding an API key**.
+
+---
+
+## 🔧 Settings
+
+| Setting | Default | Description |
+|---|---:|---|
+| `matome.ai.baseUrl` | `https://api.openai.com/v1` | Base URL for OpenAI-compatible APIs |
+| `matome.ai.apiKey` | `""` | API key for OpenAI-compatible APIs |
+| `matome.ai.model` | `gpt-4o-mini` | Model for OpenAI-compatible requests |
+| `matome.ai.maxOutputTokens` | `4` | Max output tokens (lower = faster, shorter) |
+| `matome.ai.copilotModel` | `""` | Optional Copilot model id/family preference (example: `gpt-4.1-mini`) |
+| `matome.ai.preferCopilot` | `true` | Try Copilot when API key is empty |
+| `matome.ai.systemPrompt` | `You summarize prose paragraphs in one concise sentence. Return only one sentence.` | Prompt used for summary generation |
+| `matome.ai.placeholderSummary` | `summary unavailable` | Fallback text when no model can be used |
+
+### Example `settings.json`
 
 ```json
 {
-  "matome.ai.baseUrl": "https://api.openai.com/v1",
-  "matome.ai.apiKey": "YOUR_KEY",
-  "matome.ai.model": "gpt-4o-mini",
-  "matome.ai.maxOutputTokens": 4,
+  "matome.ai.preferCopilot": true,
   "matome.ai.copilotModel": "gpt-4.1-mini",
-  "matome.ai.placeholderSummary": "draft"
+  "matome.ai.maxOutputTokens": 4,
+
+  "matome.ai.baseUrl": "https://api.openai.com/v1",
+  "matome.ai.apiKey": "",
+  "matome.ai.model": "gpt-4o-mini"
 }
 ```
 
-If `matome.ai.apiKey` is empty, Matome will first try your signed-in VS Code Copilot chat model (`matome.ai.preferCopilot = true`). You can force a faster Copilot model via `matome.ai.copilotModel` and keep `matome.ai.maxOutputTokens` low for quicker responses. If no Copilot model is available, it uses `matome.ai.placeholderSummary` for each paragraph.
+---
 
-## Develop locally
+## 🚀 Development
 
 ```bash
 mise exec -- npm install
 mise exec -- npm run compile
 ```
 
-Then press `F5` in VS Code to start an Extension Development Host.
+Then press `F5` in VS Code to launch an Extension Development Host.
 
-## Package
+### Package VSIX
 
 ```bash
 mise exec -- npm run package
 ```
 
-This creates a `.vsix` file you can install.
+This creates `matome-<version>.vsix` in the project root.
+
+---
+
+## 🛠 Troubleshooting
+
+### I only get placeholder summaries
+
+- Make sure **either**:
+  - `matome.ai.apiKey` is set for your API provider, **or**
+  - you are signed into Copilot and `matome.ai.preferCopilot` is `true`
+- Try clearing `matome.ai.copilotModel` to let Matome auto-pick an available model
+- Run `Matome: Generate Paragraph Summaries` again and check warning messages for Copilot request failures
+
+### Summaries feel too short or too long
+
+- Tune `matome.ai.maxOutputTokens`
+- Adjust `matome.ai.systemPrompt`
+
+---
+
+## 📄 License
+
+MIT
