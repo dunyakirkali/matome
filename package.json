@@ -7,7 +7,7 @@
   "license": "MIT",
   "type": "commonjs",
   "engines": {
-    "vscode": "^1.120.0"
+    "vscode": "^1.108.0"
   },
   "categories": [
     "Other"
@@ -92,7 +92,7 @@
   },
   "devDependencies": {
     "@types/node": "^25.9.2",
-    "@types/vscode": "^1.120.0",
+    "@types/vscode": "^1.108.0",
     "@vscode/vsce": "^3.6.0",
     "esbuild": "^0.28.0",
     "typescript": "^6.0.3"
